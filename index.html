@@ -11,7 +11,7 @@
   <!-- ヘッダー -->
   <header class="bg-blue-700 text-white px-4 py-4 shadow-md sticky top-0 z-10">
     <h1 class="text-lg font-bold tracking-wide">現場写真・位置情報 送信</h1>
-    <p class="text-blue-100 text-xs mt-0.5">写真・GPS・報告内容をまとめて送信します</p>
+    <p class="text-blue-100 text-xs mt-0.5">写真・Exif位置情報・報告内容をまとめて送信します</p>
   </header>
 
   <main class="max-w-md mx-auto px-4 mt-4 space-y-4">
@@ -36,6 +36,24 @@
         <p class="text-sm">写真が選択されていません</p>
       </div>
 
+      <!-- Exif位置情報ステータス -->
+      <div id="locationLoading" class="hidden mb-3 flex items-center gap-2 text-sm text-gray-500">
+        <svg class="animate-spin h-4 w-4 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        写真のExifから位置情報を解析中...
+      </div>
+
+      <div id="locationNotFound" class="hidden mb-3 bg-amber-50 border border-amber-200 text-amber-800 text-sm rounded-lg px-3 py-2">
+        この写真には位置情報（GPS Exif）が含まれていません。
+      </div>
+
+      <div id="locationResult" class="hidden mb-3 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-sm text-emerald-800 space-y-0.5">
+        <div>緯度 (latitude): <span id="latValue" class="font-mono font-semibold"></span></div>
+        <div>経度 (longitude): <span id="lngValue" class="font-mono font-semibold"></span></div>
+      </div>
+
       <div class="grid grid-cols-2 gap-3">
         <label class="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-medium py-3 rounded-xl cursor-pointer text-sm shadow-sm transition">
           <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
@@ -53,39 +71,6 @@
           写真を選択
           <input id="galleryInput" type="file" accept="image/*" class="hidden" />
         </label>
-      </div>
-    </section>
-
-    <!-- GPSエリア -->
-    <section class="bg-white rounded-2xl shadow p-4">
-      <h2 class="font-semibold text-gray-800 mb-3 flex items-center gap-2">
-        <span class="inline-block w-1.5 h-5 bg-blue-600 rounded"></span>
-        位置情報 (GPS)
-      </h2>
-
-      <button id="gpsButton" type="button"
-        class="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-medium py-3 rounded-xl text-sm shadow-sm transition disabled:opacity-60 disabled:cursor-not-allowed">
-        <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
-          <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
-        </svg>
-        <span id="gpsButtonLabel">現在地を取得</span>
-      </button>
-
-      <div id="gpsLoading" class="hidden mt-3 flex items-center gap-2 text-sm text-gray-500">
-        <svg class="animate-spin h-4 w-4 text-emerald-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
-          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
-        </svg>
-        位置情報を取得中...
-      </div>
-
-      <div id="gpsError" class="hidden mt-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-lg px-3 py-2"></div>
-
-      <div id="gpsResult" class="hidden mt-3 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 text-sm text-emerald-800 space-y-0.5">
-        <div>緯度 (latitude): <span id="latValue" class="font-mono font-semibold"></span></div>
-        <div>経度 (longitude): <span id="lngValue" class="font-mono font-semibold"></span></div>
-        <div>精度 (accuracy): <span id="accValue" class="font-mono"></span> m</div>
       </div>
     </section>
 
@@ -143,7 +128,7 @@
   const state = {
     imageDataUrl: null,   // 圧縮後の画像（Base64 DataURL）
     imageMeta: null,      // { originalSize, compressedSize, width, height }
-    location: null,       // { latitude, longitude, accuracy }
+    location: null,       // { latitude, longitude } ※写真のExif(GPSタグ)から抽出
   };
 
   // ---------------------------------------------------------------------
@@ -156,14 +141,11 @@
   const imageMetaEl = document.getElementById('imageMeta');
   const emptyPreview = document.getElementById('emptyPreview');
 
-  const gpsButton = document.getElementById('gpsButton');
-  const gpsButtonLabel = document.getElementById('gpsButtonLabel');
-  const gpsLoading = document.getElementById('gpsLoading');
-  const gpsError = document.getElementById('gpsError');
-  const gpsResult = document.getElementById('gpsResult');
+  const locationLoading = document.getElementById('locationLoading');
+  const locationNotFound = document.getElementById('locationNotFound');
+  const locationResult = document.getElementById('locationResult');
   const latValue = document.getElementById('latValue');
   const lngValue = document.getElementById('lngValue');
-  const accValue = document.getElementById('accValue');
 
   const titleInput = document.getElementById('titleInput');
   const memoInput = document.getElementById('memoInput');
@@ -246,8 +228,156 @@
     return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
   }
 
+  // ---------------------------------------------------------------------
+  // Exif(GPSタグ)から位置情報を抽出
+  // Canvasで再エンコードするとExifが失われるため、選択直後の元ファイルを解析する
+  // ---------------------------------------------------------------------
+  function readFileAsArrayBuffer(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsArrayBuffer(file);
+    });
+  }
+
+  function readRational(view, offset, littleEndian) {
+    const numerator = view.getUint32(offset, littleEndian);
+    const denominator = view.getUint32(offset + 4, littleEndian);
+    return denominator === 0 ? 0 : numerator / denominator;
+  }
+
+  function dmsToDecimal(dms, ref) {
+    const [degrees, minutes, seconds] = dms;
+    let decimal = degrees + minutes / 60 + seconds / 3600;
+    if (ref === 'S' || ref === 'W') decimal = -decimal;
+    return decimal;
+  }
+
+  function findTagOffset(view, ifdOffset, littleEndian, targetTag) {
+    const entryCount = view.getUint16(ifdOffset, littleEndian);
+    for (let i = 0; i < entryCount; i++) {
+      const entryOffset = ifdOffset + 2 + i * 12;
+      const tag = view.getUint16(entryOffset, littleEndian);
+      if (tag === targetTag) {
+        return view.getUint32(entryOffset + 8, littleEndian);
+      }
+    }
+    return null;
+  }
+
+  // GPS IFD内のタグ: 0x0001 LatRef, 0x0002 Latitude, 0x0003 LngRef, 0x0004 Longitude
+  function readGpsIfd(view, tiffOffset, ifdOffset, littleEndian) {
+    const entryCount = view.getUint16(ifdOffset, littleEndian);
+    const gps = {};
+
+    for (let i = 0; i < entryCount; i++) {
+      const entryOffset = ifdOffset + 2 + i * 12;
+      const tag = view.getUint16(entryOffset, littleEndian);
+      const valueFieldOffset = entryOffset + 8;
+
+      if (tag === 0x0001) {
+        gps.latRef = String.fromCharCode(view.getUint8(valueFieldOffset));
+      } else if (tag === 0x0003) {
+        gps.lngRef = String.fromCharCode(view.getUint8(valueFieldOffset));
+      } else if (tag === 0x0002 || tag === 0x0004) {
+        const dataOffset = tiffOffset + view.getUint32(valueFieldOffset, littleEndian);
+        const dms = [
+          readRational(view, dataOffset, littleEndian),
+          readRational(view, dataOffset + 8, littleEndian),
+          readRational(view, dataOffset + 16, littleEndian),
+        ];
+        if (tag === 0x0002) gps.lat = dms;
+        else gps.lng = dms;
+      }
+    }
+    return gps;
+  }
+
+  function readGpsFromTiff(view, tiffOffset) {
+    const byteOrderMark = view.getUint16(tiffOffset, false);
+    const littleEndian = byteOrderMark === 0x4949; // 'II'
+    const ifd0Offset = tiffOffset + view.getUint32(tiffOffset + 4, littleEndian);
+
+    const gpsIfdRelOffset = findTagOffset(view, ifd0Offset, littleEndian, 0x8825);
+    if (gpsIfdRelOffset === null) return null;
+
+    const gps = readGpsIfd(view, tiffOffset, tiffOffset + gpsIfdRelOffset, littleEndian);
+    if (!gps.lat || !gps.lng || !gps.latRef || !gps.lngRef) return null;
+
+    return {
+      latitude: dmsToDecimal(gps.lat, gps.latRef),
+      longitude: dmsToDecimal(gps.lng, gps.lngRef),
+    };
+  }
+
+  function parseExifGps(arrayBuffer) {
+    const view = new DataView(arrayBuffer);
+    if (view.byteLength < 4 || view.getUint16(0, false) !== 0xffd8) return null; // JPEGではない
+
+    let offset = 2;
+    while (offset < view.byteLength - 1) {
+      const marker = view.getUint16(offset, false);
+
+      if (marker === 0xffe1) {
+        const app1Length = view.getUint16(offset + 2, false);
+        const exifIdOffset = offset + 4;
+        const isExif =
+          view.getUint32(exifIdOffset, false) === 0x45786966 &&
+          view.getUint16(exifIdOffset + 4, false) === 0x0000;
+
+        if (isExif) {
+          return readGpsFromTiff(view, exifIdOffset + 6);
+        }
+        offset += 2 + app1Length;
+      } else if (marker === 0xffd8) {
+        offset += 2;
+      } else if ((marker & 0xff00) === 0xff00) {
+        const segmentLength = view.getUint16(offset + 2, false);
+        offset += 2 + segmentLength;
+      } else {
+        break;
+      }
+    }
+    return null;
+  }
+
+  async function extractLocationFromPhoto(file) {
+    try {
+      const buffer = await readFileAsArrayBuffer(file);
+      return parseExifGps(buffer);
+    } catch (err) {
+      console.error('Exifの解析に失敗しました', err);
+      return null;
+    }
+  }
+
+  function hideLocationStatus() {
+    locationLoading.classList.add('hidden');
+    locationNotFound.classList.add('hidden');
+    locationResult.classList.add('hidden');
+  }
+
+  function showLocationLoading() {
+    hideLocationStatus();
+    locationLoading.classList.remove('hidden');
+  }
+
+  function showLocationNotFound() {
+    hideLocationStatus();
+    locationNotFound.classList.remove('hidden');
+  }
+
+  function showLocationResult(location) {
+    hideLocationStatus();
+    latValue.textContent = location.latitude.toFixed(6);
+    lngValue.textContent = location.longitude.toFixed(6);
+    locationResult.classList.remove('hidden');
+  }
+
   async function handleFileSelect(file) {
     if (!file) return;
+
     try {
       const result = await compressImage(file);
       state.imageDataUrl = result.dataUrl;
@@ -268,71 +398,22 @@
     } catch (err) {
       console.error('画像の読み込み・圧縮に失敗しました', err);
       alert('画像の読み込みに失敗しました。別の画像を試してください。');
+      return;
+    }
+
+    showLocationLoading();
+    const location = await extractLocationFromPhoto(file);
+    if (location) {
+      state.location = location;
+      showLocationResult(location);
+    } else {
+      state.location = null;
+      showLocationNotFound();
     }
   }
 
   cameraInput.addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
   galleryInput.addEventListener('change', (e) => handleFileSelect(e.target.files[0]));
-
-  // ---------------------------------------------------------------------
-  // GPS位置情報取得
-  // ---------------------------------------------------------------------
-  function setGpsLoading(isLoading) {
-    gpsButton.disabled = isLoading;
-    gpsButtonLabel.textContent = isLoading ? '取得中...' : '現在地を取得';
-    gpsLoading.classList.toggle('hidden', !isLoading);
-  }
-
-  function geolocationErrorMessage(error) {
-    switch (error.code) {
-      case error.PERMISSION_DENIED:
-        return '位置情報の利用が許可されていません。ブラウザの設定をご確認ください。';
-      case error.POSITION_UNAVAILABLE:
-        return '位置情報を取得できませんでした。電波状況の良い場所で再度お試しください。';
-      case error.TIMEOUT:
-        return '位置情報の取得がタイムアウトしました。再度お試しください。';
-      default:
-        return '位置情報の取得中に不明なエラーが発生しました。';
-    }
-  }
-
-  function requestCurrentLocation() {
-    gpsError.classList.add('hidden');
-    gpsResult.classList.add('hidden');
-
-    if (!('geolocation' in navigator)) {
-      gpsError.textContent = 'このブラウザは位置情報取得に対応していません。';
-      gpsError.classList.remove('hidden');
-      return;
-    }
-
-    setGpsLoading(true);
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        setGpsLoading(false);
-        const { latitude, longitude, accuracy } = position.coords;
-        state.location = { latitude, longitude, accuracy };
-
-        latValue.textContent = latitude.toFixed(6);
-        lngValue.textContent = longitude.toFixed(6);
-        accValue.textContent = Math.round(accuracy);
-        gpsResult.classList.remove('hidden');
-      },
-      (error) => {
-        setGpsLoading(false);
-        gpsError.textContent = geolocationErrorMessage(error);
-        gpsError.classList.remove('hidden');
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0,
-      }
-    );
-  }
-
-  gpsButton.addEventListener('click', requestCurrentLocation);
 
   // ---------------------------------------------------------------------
   // 送信処理（疑似送信）
@@ -348,7 +429,6 @@
         ? {
             latitude: state.location.latitude,
             longitude: state.location.longitude,
-            accuracy: state.location.accuracy,
           }
         : null,
       image: state.imageDataUrl
@@ -368,7 +448,7 @@
     const errors = [];
     if (!payload.title) errors.push('タイトルを入力してください。');
     if (!payload.image) errors.push('写真を選択してください。');
-    if (!payload.location) errors.push('位置情報を取得してください。');
+    if (!payload.location) errors.push('この写真には位置情報（Exif）が含まれていません。位置情報付きの写真を選択してください。');
     return errors;
   }
 
